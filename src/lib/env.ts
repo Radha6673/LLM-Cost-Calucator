@@ -1,0 +1,70 @@
+import { z } from "zod";
+
+export const MAX_LLM_DAILY_CAP_USD = 5;
+
+const serverEnvSchema = z.object({
+  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().min(1).optional(),
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  LLM_DAILY_CAP_USD: z.coerce
+    .number()
+    .finite()
+    .min(0)
+    .max(MAX_LLM_DAILY_CAP_USD)
+    .default(MAX_LLM_DAILY_CAP_USD),
+});
+
+export type ServerEnv = z.infer<typeof serverEnvSchema>;
+
+function normalizeEmptyToUndefined(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function parseServerEnv(rawEnv: Record<string, string | undefined> = process.env): ServerEnv {
+  return serverEnvSchema.parse({
+    NEXT_PUBLIC_APP_URL: normalizeEmptyToUndefined(rawEnv.NEXT_PUBLIC_APP_URL),
+    SUPABASE_URL: normalizeEmptyToUndefined(rawEnv.SUPABASE_URL),
+    SUPABASE_SERVICE_ROLE_KEY: normalizeEmptyToUndefined(rawEnv.SUPABASE_SERVICE_ROLE_KEY),
+    RESEND_API_KEY: normalizeEmptyToUndefined(rawEnv.RESEND_API_KEY),
+    EMAIL_FROM: normalizeEmptyToUndefined(rawEnv.EMAIL_FROM),
+    ANTHROPIC_API_KEY: normalizeEmptyToUndefined(rawEnv.ANTHROPIC_API_KEY),
+    LLM_DAILY_CAP_USD: normalizeEmptyToUndefined(rawEnv.LLM_DAILY_CAP_USD),
+  });
+}
+
+export function getPublicAppUrl(): string {
+  const env = parseServerEnv();
+  return env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+}
+
+export function getSupabaseEnv(): { url: string; serviceRoleKey: string } {
+  const env = parseServerEnv();
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error(
+      "Missing Supabase configuration: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required."
+    );
+  }
+  return {
+    url: env.SUPABASE_URL,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  };
+}
+
+export function isAiIntakeConfigured(rawEnv: Record<string, string | undefined> = process.env): boolean {
+  const parsed = serverEnvSchema.safeParse({
+    NEXT_PUBLIC_APP_URL: normalizeEmptyToUndefined(rawEnv.NEXT_PUBLIC_APP_URL),
+    SUPABASE_URL: normalizeEmptyToUndefined(rawEnv.SUPABASE_URL),
+    SUPABASE_SERVICE_ROLE_KEY: normalizeEmptyToUndefined(rawEnv.SUPABASE_SERVICE_ROLE_KEY),
+    RESEND_API_KEY: normalizeEmptyToUndefined(rawEnv.RESEND_API_KEY),
+    EMAIL_FROM: normalizeEmptyToUndefined(rawEnv.EMAIL_FROM),
+    ANTHROPIC_API_KEY: normalizeEmptyToUndefined(rawEnv.ANTHROPIC_API_KEY),
+    LLM_DAILY_CAP_USD: normalizeEmptyToUndefined(rawEnv.LLM_DAILY_CAP_USD),
+  });
+  if (!parsed.success) return false;
+  return Boolean(parsed.data.ANTHROPIC_API_KEY && parsed.data.LLM_DAILY_CAP_USD > 0);
+}

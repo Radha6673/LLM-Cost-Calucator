@@ -1,0 +1,10 @@
+# Supabase CLI project configuration for TokenTrim
+project_id = "tokentrim"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+major_version = 15
