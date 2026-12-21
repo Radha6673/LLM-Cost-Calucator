@@ -1,11 +1,12 @@
 # Prompts
 
-TokenTrim uses Anthropic Claude solely for **plain-English workload intake** (`src/lib/ai/intake.ts`). The LLM never calculates prices or savings—it only populates structured form fields that the user reviews and can edit before the deterministic calculator runs.
+TokenTrim uses Google Gemini or Anthropic Claude solely for **plain-English workload intake** (`src/lib/ai/intake.ts`). The LLM never calculates prices or savings—it only populates structured form fields that the user reviews and can edit before the deterministic calculator runs.
 
 ## Intake Extraction Prompt
 
-- **Model:** `claude-haiku-5-5` (pinned via `INTAKE_MODEL_ID`)
-- **Mode:** Anthropic Messages API with forced tool use (`tool_choice: { type: "tool", name: "extract_workload" }`)
+- **Providers & Models:**
+  - **Gemini (preferred when `GEMINI_API_KEY` is set):** `gemini-2.5-flash` (`GEMINI_INTAKE_MODEL_ID`) using REST `generateContent` with `responseMimeType: "application/json"` and `responseSchema`
+  - **Anthropic (used when `ANTHROPIC_API_KEY` is set and `GEMINI_API_KEY` is unset):** `claude-haiku-5-5` (`INTAKE_MODEL_ID`) using Messages API forced tool use (`tool_choice: { type: "tool", name: "extract_workload" }`)
 - **Input bounds:** 10 to 4,000 characters (`<workload_description>...</workload_description>`)
 - **Output validation:** Strict Zod validation against `extractedIntakeSchema`, ensuring `currentModelId` (and optional `targetModelId` / `economyModelId`) belong to the hand-maintained price table in [`src/lib/pricing/models.ts`](src/lib/pricing/models.ts).
 

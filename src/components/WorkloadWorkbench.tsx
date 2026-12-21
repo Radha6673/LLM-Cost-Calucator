@@ -103,7 +103,7 @@ function unavailableBannerText(reason: IntakeUnavailableReason | null): string {
     case "daily_cap_reached":
       return "Plain-English AI intake has reached today's spend cap and switched off automatically. The manual calculator below works normally.";
     case "not_configured":
-      return "Plain-English AI intake is disabled because ANTHROPIC_API_KEY is not configured. Fill in the manual form or pick a preset below.";
+      return "Plain-English AI intake is disabled because neither GEMINI_API_KEY nor ANTHROPIC_API_KEY is configured. Fill in the manual form or pick a preset below.";
     case "spend_check_failed":
     default:
       return "Plain-English AI intake is temporarily unavailable because daily spend could not be verified. The manual calculator below remains available.";

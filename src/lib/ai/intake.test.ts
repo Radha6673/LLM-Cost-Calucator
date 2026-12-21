@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import {
   type AnthropicMessagesClient,
+  GEMINI_INTAKE_MODEL_ID,
   INTAKE_MODEL_ID,
   extractWorkloadFromDescription,
   intakeRequestSchema,
@@ -21,7 +22,7 @@ describe("intakeRequestSchema", () => {
   });
 });
 
-describe("extractWorkloadFromDescription", () => {
+describe("extractWorkloadFromDescription (Anthropic)", () => {
   it("extracts validated workload fields and assumptions using forced tool use", async () => {
     const createMock = vi.fn().mockResolvedValue({
       id: "msg_123",
@@ -129,5 +130,77 @@ describe("extractWorkloadFromDescription", () => {
     await expect(
       extractWorkloadFromDescription("We run 1000 requests on gpt-4o.", mockClient)
     ).rejects.toThrow("Model did not return a structured workload extraction.");
+  });
+});
+
+describe("extractWorkloadFromDescription (Gemini)", () => {
+  it("extracts validated workload fields via Gemini REST JSON schema when GEMINI_API_KEY is set", async () => {
+    const payload = {
+      workloadName: "Nightly Doc Summarizer",
+      currentModelId: "gemini-2.5-pro",
+      monthlyRequests: 120_000,
+      avgInputTokensPerRequest: 3_000,
+      avgOutputTokensPerRequest: 500,
+      routedToEconomyPercent: 30,
+      cacheableInputPercent: 40,
+      cacheHitRatePercent: 85,
+      batchEligiblePercent: 100,
+      meterlinePlan: "committed_1y",
+      assumptions: ["Mapped Gemini Pro usage to gemini-2.5-pro."],
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: JSON.stringify(payload) }],
+            },
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 620,
+          candidatesTokenCount: 140,
+        },
+      }),
+    }) as unknown as typeof fetch;
+
+    const result = await extractWorkloadFromDescription(
+      "We summarize 120k PDFs overnight using Gemini 2.5 Pro.",
+      {
+        fetchFn: fetchMock,
+        rawEnv: { GEMINI_API_KEY: "AIza-test-key", LLM_DAILY_CAP_USD: "5" },
+      }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toContain(GEMINI_INTAKE_MODEL_ID);
+    expect((init as RequestInit).headers).toMatchObject({
+      "x-goog-api-key": "AIza-test-key",
+    });
+    expect(result.fields.currentModelId).toBe("gemini-2.5-pro");
+    expect(result.fields.batchEligiblePercent).toBe(100);
+    expect(result.usage).toEqual({
+      model: GEMINI_INTAKE_MODEL_ID,
+      inputTokens: 620,
+      outputTokens: 140,
+    });
+  });
+
+  it("throws when Gemini returns a non-OK response", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      text: async () => "API key invalid",
+    }) as unknown as typeof fetch;
+
+    await expect(
+      extractWorkloadFromDescription("We summarize 120k PDFs overnight.", {
+        fetchFn: fetchMock,
+        rawEnv: { GEMINI_API_KEY: "AIza-bad", LLM_DAILY_CAP_USD: "5" },
+      })
+    ).rejects.toThrow("Gemini intake request failed (403)");
   });
 });

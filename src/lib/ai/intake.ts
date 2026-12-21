@@ -1,12 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { METERLINE_TIER_IDS, workloadInputSchema, type ParsedWorkloadInput } from "@/lib/calculator/schema";
-import { parseServerEnv } from "@/lib/env";
+import { getActiveIntakeProvider, parseServerEnv } from "@/lib/env";
 import { MODEL_PRICES } from "@/lib/pricing/models";
 
 export const INTAKE_MODEL_ID = "claude-haiku-5-5";
+export const GEMINI_INTAKE_MODEL_ID = "gemini-2.5-flash";
 export const MAX_INTAKE_DESCRIPTION_CHARS = 4_000;
 export const MIN_INTAKE_DESCRIPTION_CHARS = 10;
+
+const SUPPORTED_MODEL_IDS = MODEL_PRICES.map((m) => m.id);
 
 export const intakeRequestSchema = z.object({
   description: z
@@ -84,17 +87,17 @@ export const EXTRACT_WORKLOAD_TOOL: Anthropic.Tool = {
       workloadName: { type: "string", description: "Short 2-5 word workload title." },
       currentModelId: {
         type: "string",
-        enum: MODEL_PRICES.map((m) => m.id),
+        enum: SUPPORTED_MODEL_IDS,
         description: "Current model ID used by the workload.",
       },
       targetModelId: {
         type: "string",
-        enum: MODEL_PRICES.map((m) => m.id),
+        enum: SUPPORTED_MODEL_IDS,
         description: "Optional explicit target model ID if specified by the user.",
       },
       economyModelId: {
         type: "string",
-        enum: MODEL_PRICES.map((m) => m.id),
+        enum: SUPPORTED_MODEL_IDS,
         description: "Optional explicit economy routing model ID if specified.",
       },
       monthlyRequests: {
@@ -132,21 +135,100 @@ export const EXTRACT_WORKLOAD_TOOL: Anthropic.Tool = {
   },
 };
 
+const GEMINI_RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  required: [
+    "workloadName",
+    "currentModelId",
+    "monthlyRequests",
+    "avgInputTokensPerRequest",
+    "avgOutputTokensPerRequest",
+    "routedToEconomyPercent",
+    "cacheableInputPercent",
+    "cacheHitRatePercent",
+    "batchEligiblePercent",
+    "meterlinePlan",
+    "assumptions",
+  ],
+  properties: {
+    workloadName: { type: "STRING", description: "Short 2-5 word workload title." },
+    currentModelId: {
+      type: "STRING",
+      enum: SUPPORTED_MODEL_IDS,
+      description: "Current model ID used by the workload.",
+    },
+    targetModelId: {
+      type: "STRING",
+      enum: SUPPORTED_MODEL_IDS,
+      description: "Optional explicit target model ID if specified by the user.",
+    },
+    economyModelId: {
+      type: "STRING",
+      enum: SUPPORTED_MODEL_IDS,
+      description: "Optional explicit economy routing model ID if specified.",
+    },
+    monthlyRequests: {
+      type: "INTEGER",
+      description: "Total API requests per 30-day month.",
+    },
+    avgInputTokensPerRequest: { type: "INTEGER" },
+    avgOutputTokensPerRequest: { type: "INTEGER" },
+    routedToEconomyPercent: { type: "NUMBER" },
+    cacheableInputPercent: { type: "NUMBER" },
+    cacheHitRatePercent: { type: "NUMBER" },
+    batchEligiblePercent: { type: "NUMBER" },
+    meterlinePlan: {
+      type: "STRING",
+      enum: [...METERLINE_TIER_IDS],
+    },
+    assumptions: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+      description: "1 to 5 short bullets explaining inferred numbers or defaults.",
+    },
+  },
+} as const;
+
 export interface AnthropicMessagesClient {
   messages: {
     create: (params: Anthropic.MessageCreateParamsNonStreaming) => Promise<Anthropic.Message>;
   };
 }
 
-export async function extractWorkloadFromDescription(
-  description: string,
-  client?: AnthropicMessagesClient
-): Promise<IntakeExtractionResult> {
-  const { description: cleanDescription } = intakeRequestSchema.parse({ description });
+export interface IntakeExtractionDeps {
+  anthropicClient?: AnthropicMessagesClient;
+  fetchFn?: typeof fetch;
+  rawEnv?: Record<string, string | undefined>;
+}
 
+function buildValidatedResult(
+  rawPayload: unknown,
+  modelId: string,
+  inputTokens: number,
+  outputTokens: number
+): IntakeExtractionResult {
+  const validated = extractedIntakeSchema.parse(rawPayload);
+  const { assumptions, ...fields } = validated;
+
+  return {
+    fields,
+    assumptions,
+    usage: {
+      model: modelId,
+      inputTokens,
+      outputTokens,
+    },
+  };
+}
+
+export async function extractWorkloadWithAnthropic(
+  cleanDescription: string,
+  client?: AnthropicMessagesClient,
+  rawEnv?: Record<string, string | undefined>
+): Promise<IntakeExtractionResult> {
   let anthropicClient = client;
   if (!anthropicClient) {
-    const env = parseServerEnv();
+    const env = parseServerEnv(rawEnv);
     if (!env.ANTHROPIC_API_KEY) {
       throw new Error("ANTHROPIC_API_KEY is not configured.");
     }
@@ -176,16 +258,112 @@ export async function extractWorkloadFromDescription(
     throw new Error("Model did not return a structured workload extraction.");
   }
 
-  const validated = extractedIntakeSchema.parse(toolUse.input);
-  const { assumptions, ...fields } = validated;
+  return buildValidatedResult(
+    toolUse.input,
+    INTAKE_MODEL_ID,
+    response.usage?.input_tokens ?? 0,
+    response.usage?.output_tokens ?? 0
+  );
+}
 
-  return {
-    fields,
-    assumptions,
-    usage: {
-      model: INTAKE_MODEL_ID,
-      inputTokens: response.usage?.input_tokens ?? 0,
-      outputTokens: response.usage?.output_tokens ?? 0,
-    },
+interface GeminiGenerateContentResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+  }>;
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
   };
+}
+
+export async function extractWorkloadWithGemini(
+  cleanDescription: string,
+  deps: Pick<IntakeExtractionDeps, "fetchFn" | "rawEnv"> = {}
+): Promise<IntakeExtractionResult> {
+  const env = parseServerEnv(deps.rawEnv);
+  if (!env.GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY is not configured.");
+  }
+
+  const fetchImpl = deps.fetchFn ?? fetch;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_INTAKE_MODEL_ID}:generateContent`;
+
+  const response = await fetchImpl(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": env.GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: INTAKE_SYSTEM_PROMPT }],
+      },
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `<workload_description>\n${cleanDescription}\n</workload_description>`,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 768,
+        responseMimeType: "application/json",
+        responseSchema: GEMINI_RESPONSE_SCHEMA,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "");
+    throw new Error(
+      `Gemini intake request failed (${response.status}): ${errorText.slice(0, 200)}`
+    );
+  }
+
+  const data = (await response.json()) as GeminiGenerateContentResponse;
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawText) {
+    throw new Error("Gemini did not return a structured workload extraction.");
+  }
+
+  const parsedJson: unknown = JSON.parse(rawText);
+  return buildValidatedResult(
+    parsedJson,
+    GEMINI_INTAKE_MODEL_ID,
+    data.usageMetadata?.promptTokenCount ?? 0,
+    data.usageMetadata?.candidatesTokenCount ?? 0
+  );
+}
+
+export async function extractWorkloadFromDescription(
+  description: string,
+  depsOrClient?: AnthropicMessagesClient | IntakeExtractionDeps
+): Promise<IntakeExtractionResult> {
+  const { description: cleanDescription } = intakeRequestSchema.parse({ description });
+
+  // Support legacy direct AnthropicMessagesClient argument used in tests
+  if (depsOrClient && "messages" in depsOrClient) {
+    return extractWorkloadWithAnthropic(cleanDescription, depsOrClient);
+  }
+
+  const deps = depsOrClient ?? {};
+  if (deps.anthropicClient) {
+    return extractWorkloadWithAnthropic(cleanDescription, deps.anthropicClient, deps.rawEnv);
+  }
+
+  const provider = getActiveIntakeProvider(deps.rawEnv);
+  if (provider === "gemini") {
+    return extractWorkloadWithGemini(cleanDescription, deps);
+  }
+  if (provider === "anthropic") {
+    return extractWorkloadWithAnthropic(cleanDescription, undefined, deps.rawEnv);
+  }
+
+  throw new Error("No AI intake API key is configured (GEMINI_API_KEY or ANTHROPIC_API_KEY).");
 }

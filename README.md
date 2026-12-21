@@ -20,7 +20,7 @@ _TODO: add these once the UI is built._
 - Node.js (current LTS) and npm
 - A Supabase project
 - A Resend account
-- An Anthropic API key (optional: the manual form works without it)
+- A Gemini API key or Anthropic API key (optional: the manual form works without them)
 
 ### Install and run
 
@@ -53,7 +53,8 @@ npm test
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only database key |
 | `RESEND_API_KEY` | Sends the report email |
 | `EMAIL_FROM` | Verified sender address |
-| `ANTHROPIC_API_KEY` | Server-only key for plain-English intake |
+| `GEMINI_API_KEY` | Server-only Gemini key for plain-English intake (preferred if set) |
+| `ANTHROPIC_API_KEY` | Server-only Anthropic key for plain-English intake (fallback if Gemini key is unset) |
 | `LLM_DAILY_CAP_USD` | Daily intake spend limit (at most 5) |
 
 ### Deploy

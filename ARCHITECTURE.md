@@ -9,7 +9,7 @@ User (/)
   ├─► [Optional] POST /api/intake
   │     ├─► checkAiIntakeAvailability() ──► Supabase RPC get_daily_llm_spend_usd
   │     │     └─► Fail-closed if missing key, DB error, or spent >= LLM_DAILY_CAP_USD (<= $5)
-  │     ├─► extractWorkloadFromDescription() ──► Anthropic (claude-haiku-5-5, tool_use)
+  │     ├─► extractWorkloadFromDescription() ──► Gemini (gemini-2.5-flash) or Anthropic (claude-haiku-5-5)
   │     ├─► recordAiIntakeUsage() ──► Supabase table llm_intake_usage
   │     └─► Returns { fields, assumptions } to pre-fill the review form (no math yet)
   │
