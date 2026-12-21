@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_LLM_DAILY_CAP_USD,
   getActiveIntakeProvider,
+  getSupabaseEnv,
   isAiIntakeConfigured,
+  isEmailConfigured,
   parseServerEnv,
 } from "./env";
 
@@ -56,5 +58,23 @@ describe("parseServerEnv", () => {
         LLM_DAILY_CAP_USD: "5",
       })
     ).toBe("gemini");
+  });
+
+  it("keeps Supabase and email env helpers working even when LLM_DAILY_CAP_USD is invalid", () => {
+    const brokenAiEnv = {
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role",
+      RESEND_API_KEY: "re_test",
+      EMAIL_FROM: "reports@example.com",
+      GEMINI_API_KEY: "AIza-test",
+      LLM_DAILY_CAP_USD: "$5",
+    };
+
+    expect(isAiIntakeConfigured(brokenAiEnv)).toBe(false);
+    expect(getSupabaseEnv(brokenAiEnv)).toEqual({
+      url: "https://example.supabase.co",
+      serviceRoleKey: "service-role",
+    });
+    expect(isEmailConfigured(brokenAiEnv)).toBe(true);
   });
 });

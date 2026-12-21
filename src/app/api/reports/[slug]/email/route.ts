@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sendReportEmail } from "@/lib/email/send-report";
-import { parseServerEnv } from "@/lib/env";
+import { isEmailConfigured } from "@/lib/env";
 import {
   getPublicReportBySlug,
   markReportEmailSent,
@@ -37,8 +37,7 @@ export async function POST(
     );
   }
 
-  const env = parseServerEnv();
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  if (!isEmailConfigured()) {
     return NextResponse.json(
       { error: "Email delivery is not configured on this server." },
       { status: 503 }

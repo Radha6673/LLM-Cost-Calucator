@@ -1,5 +1,5 @@
 import { Resend } from "resend";
-import { getPublicAppUrl, parseServerEnv } from "@/lib/env";
+import { getEmailEnv, getPublicAppUrl } from "@/lib/env";
 import { formatPercent, formatUsd } from "@/lib/format";
 import type { PublicReportRecord } from "@/lib/reports/repository";
 
@@ -109,17 +109,16 @@ export async function sendReportEmail(
   params: { report: PublicReportRecord; toEmail: string },
   deps: { emailClient?: EmailClient; rawEnv?: Record<string, string | undefined> } = {}
 ): Promise<{ messageId: string; reportUrl: string }> {
-  const env = parseServerEnv(deps.rawEnv);
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  const env = getEmailEnv(deps.rawEnv);
+  if (!env.resendApiKey || !env.emailFrom) {
     throw new Error("Email delivery is not configured (RESEND_API_KEY and EMAIL_FROM are required).");
   }
 
-  const client: EmailClient = deps.emailClient ?? new Resend(env.RESEND_API_KEY);
-  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
-  const content = buildReportEmailContent(params.report, appUrl);
+  const client: EmailClient = deps.emailClient ?? new Resend(env.resendApiKey);
+  const content = buildReportEmailContent(params.report, env.appUrl);
 
   const { data, error } = await client.emails.send({
-    from: env.EMAIL_FROM,
+    from: env.emailFrom,
     to: params.toEmail,
     subject: content.subject,
     html: content.html,

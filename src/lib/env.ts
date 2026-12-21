@@ -4,20 +4,35 @@ export const MAX_LLM_DAILY_CAP_USD = 5;
 
 export type IntakeProvider = "gemini" | "anthropic";
 
+const publicUrlSchema = z.string().url().default("http://localhost:3000");
+
+const supabaseEnvSchema = z.object({
+  SUPABASE_URL: z.string().url(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
+});
+
+const emailEnvSchema = z.object({
+  NEXT_PUBLIC_APP_URL: publicUrlSchema,
+  RESEND_API_KEY: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().min(1).optional(),
+});
+
+const aiCapSchema = z.coerce
+  .number()
+  .finite()
+  .min(0)
+  .max(MAX_LLM_DAILY_CAP_USD)
+  .default(MAX_LLM_DAILY_CAP_USD);
+
 const serverEnvSchema = z.object({
-  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+  NEXT_PUBLIC_APP_URL: publicUrlSchema,
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(1).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
-  LLM_DAILY_CAP_USD: z.coerce
-    .number()
-    .finite()
-    .min(0)
-    .max(MAX_LLM_DAILY_CAP_USD)
-    .default(MAX_LLM_DAILY_CAP_USD),
+  LLM_DAILY_CAP_USD: aiCapSchema,
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -45,35 +60,70 @@ export function parseServerEnv(rawEnv: Record<string, string | undefined> = proc
   return serverEnvSchema.parse(extractRawEnvInput(rawEnv));
 }
 
-export function getPublicAppUrl(): string {
-  const env = parseServerEnv();
-  return env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+export function getPublicAppUrl(
+  rawEnv: Record<string, string | undefined> = process.env
+): string {
+  const url = publicUrlSchema.parse(normalizeEmptyToUndefined(rawEnv.NEXT_PUBLIC_APP_URL));
+  return url.replace(/\/+$/, "");
 }
 
-export function getSupabaseEnv(): { url: string; serviceRoleKey: string } {
-  const env = parseServerEnv();
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+export function getSupabaseEnv(
+  rawEnv: Record<string, string | undefined> = process.env
+): { url: string; serviceRoleKey: string } {
+  const parsed = supabaseEnvSchema.safeParse({
+    SUPABASE_URL: normalizeEmptyToUndefined(rawEnv.SUPABASE_URL),
+    SUPABASE_SERVICE_ROLE_KEY: normalizeEmptyToUndefined(rawEnv.SUPABASE_SERVICE_ROLE_KEY),
+  });
+  if (!parsed.success) {
     throw new Error(
-      "Missing Supabase configuration: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required."
+      "Missing or invalid Supabase configuration: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required."
     );
   }
   return {
-    url: env.SUPABASE_URL,
-    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+    url: parsed.data.SUPABASE_URL,
+    serviceRoleKey: parsed.data.SUPABASE_SERVICE_ROLE_KEY,
   };
+}
+
+export function getEmailEnv(rawEnv: Record<string, string | undefined> = process.env): {
+  appUrl: string;
+  resendApiKey?: string;
+  emailFrom?: string;
+} {
+  const parsed = emailEnvSchema.parse({
+    NEXT_PUBLIC_APP_URL: normalizeEmptyToUndefined(rawEnv.NEXT_PUBLIC_APP_URL),
+    RESEND_API_KEY: normalizeEmptyToUndefined(rawEnv.RESEND_API_KEY),
+    EMAIL_FROM: normalizeEmptyToUndefined(rawEnv.EMAIL_FROM),
+  });
+  return {
+    appUrl: parsed.NEXT_PUBLIC_APP_URL.replace(/\/+$/, ""),
+    resendApiKey: parsed.RESEND_API_KEY,
+    emailFrom: parsed.EMAIL_FROM,
+  };
+}
+
+export function isEmailConfigured(
+  rawEnv: Record<string, string | undefined> = process.env
+): boolean {
+  const parsed = emailEnvSchema.safeParse({
+    NEXT_PUBLIC_APP_URL: normalizeEmptyToUndefined(rawEnv.NEXT_PUBLIC_APP_URL),
+    RESEND_API_KEY: normalizeEmptyToUndefined(rawEnv.RESEND_API_KEY),
+    EMAIL_FROM: normalizeEmptyToUndefined(rawEnv.EMAIL_FROM),
+  });
+  return Boolean(parsed.success && parsed.data.RESEND_API_KEY && parsed.data.EMAIL_FROM);
 }
 
 export function getActiveIntakeProvider(
   rawEnv: Record<string, string | undefined> = process.env
 ): IntakeProvider | null {
-  const parsed = serverEnvSchema.safeParse(extractRawEnvInput(rawEnv));
-  if (!parsed.success || parsed.data.LLM_DAILY_CAP_USD <= 0) {
+  const capResult = aiCapSchema.safeParse(normalizeEmptyToUndefined(rawEnv.LLM_DAILY_CAP_USD));
+  if (!capResult.success || capResult.data <= 0) {
     return null;
   }
-  if (parsed.data.GEMINI_API_KEY) {
+  if (normalizeEmptyToUndefined(rawEnv.GEMINI_API_KEY)) {
     return "gemini";
   }
-  if (parsed.data.ANTHROPIC_API_KEY) {
+  if (normalizeEmptyToUndefined(rawEnv.ANTHROPIC_API_KEY)) {
     return "anthropic";
   }
   return null;

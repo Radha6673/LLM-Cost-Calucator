@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ReportActions } from "@/components/ReportActions";
-import { getPublicAppUrl, parseServerEnv } from "@/lib/env";
+import { getPublicAppUrl, isEmailConfigured } from "@/lib/env";
 import { formatPercent, formatTokens, formatUsd } from "@/lib/format";
 import { buildReportMetadata } from "@/lib/reports/metadata";
 import { getCachedPublicReport } from "./get-report";
@@ -36,8 +36,7 @@ export default async function ReportPage({
   }
 
   const result = report.calculationResult;
-  const env = parseServerEnv();
-  const emailConfigured = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM);
+  const emailConfigured = isEmailConfigured();
   const createdDate = new Date(report.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
