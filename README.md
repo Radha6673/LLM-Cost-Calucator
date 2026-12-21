@@ -79,3 +79,4 @@ npm test
 - [Pricing sources](PRICING_SOURCES.md)
 - [Model tiers](MODEL_TIERS.md)
 - [Prompts](PROMPTS.md)
+- [Build log](BUILD_LOG.md)
