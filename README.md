@@ -2,16 +2,18 @@
 
 TokenTrim is a free web app that shows engineers and founders what they spend on LLM APIs and where they could spend less. Describe your workload in plain English or fill in a form, and get a cost breakdown covering cheaper models, prompt caching, batch pricing, routing and committed capacity. It is built for Meterline, a fictional company that sells discounted committed-use API capacity.
 
-**Live app:** _TODO: deployed URL_
-**Demo video:** _TODO: video link_
+**Live app:** https://llm-cost-calucator.vercel.app  
+**Demo video:** [Watch demo video](assets/demo.mp4)
 
 ## Screenshots
 
-_TODO: add these once the UI is built._
+1. **Workload intake (plain English & presets)**
 
-1. Workload input and plain-English intake
-2. Results page with savings by lever
-3. Public report and its link preview
+![Plain-English workload intake](assets/screenshot-1-intake.png)
+
+2. **Parameters & cost-saving levers**
+
+![Parameters and cost-saving levers form](assets/screenshot-2-parameters.png)
 
 ## Quick start
 
